@@ -1,3 +1,62 @@
+%{lua:
+--
+-- When building the RPM, declare macro 'pup_module_info_dir' with the path to
+-- the top-level project directory.  This directory should contain the
+-- following items:
+--   * 'build' directory
+--   * 'README.md' file
+--
+package_release = '1'
+local potential_src_dirs = {
+  rpm.expand('%{pup_module_info_dir}'),
+  rpm.expand('%{_sourcedir}'),
+  posix.getcwd(),
+}
+local src_dir = "\0"
+
+for _k,dir in pairs(potential_src_dirs) do
+  if (posix.stat(dir .. '/build', 'type') == 'directory') and (posix.stat(dir .. '/README.md', 'type') == 'regular') then
+    src_dir = dir
+    break
+  end
+end
+
+if src_dir == "\0" then
+  error(
+    "FATAL: Cannot determine RPM project's src_dir!\n" ..
+    "\t* Paths tried: '" .. table.concat(potential_src_dirs, "', '") .."\n" ..
+    "\t* PROTIP: Declare macro %pup_module_info_dir\n"
+  )
+end
+
+-- Snag the RPM-specific items out of the 'build/rpm_metadata' directory
+rel_file = (io.open(src_dir .. "/build/rpm_metadata/release", "r") or io.open(src_dir .. "/release", "r"))
+if rel_file then
+  for line in rel_file:lines() do
+    if not (line:match("^%s*#") or line:match("^%s*$")) then
+      package_release = line
+      break
+    end
+  end
+end
+
+-- Release for a package whose base release (from build/sources.yaml) is
+-- 'base'.  A numeric release file (an RPM rebuild) raises every package's
+-- release by package_release - 1, so each package gets a new release that is
+-- never lower than the one already published.  A non-numeric release file (a
+-- pre-release, such as '0.3.rc') sets the release of the main and doc
+-- packages only; the vendored gem packages keep their base release.
+function rebuild_release(base, is_main)
+  if package_release:match('^%d+$') then
+    return tostring(base + tonumber(package_release) - 1)
+  elseif is_main then
+    return package_release
+  else
+    return tostring(base)
+  end
+end
+}
+
 %global pkgname simp-r10k
 
 %global gemdir /usr/share/simp/ruby
@@ -13,7 +72,7 @@
 Summary: r10k with puppet-safe gem installation
 Name: simp-vendored-r10k
 Version: %{r10k_version}
-Release: <%= deps['gems']['r10k']['release'] || 2 %>%{?dist}
+Release: %{lua: print(rebuild_release(<%= deps['gems']['r10k']['release'] || 2 %>, true))}%{?dist}
 Group: Development/Languages
 License: Apache-2.0
 URL: https://github.com/simp/pkg-r10k
@@ -44,7 +103,7 @@ in your path by default.
 %package doc
 Summary: Documentation for the SIMP r10k installation
 Version: %{r10k_version}
-Release: <%= deps['gems']['r10k']['release'] || 1 %>%{?dist}
+Release: %{lua: print(rebuild_release(<%= deps['gems']['r10k']['release'] || 1 %>, true))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/simp/pkg-r10k
 BuildArch: noarch
@@ -59,7 +118,7 @@ postrun scripts suited to a SIMP environment.
 %package gem-<%= dep %>
 Summary: A <%= dep %> Gem for use with %{name}
 Version: <%= data['version'] %>
-Release: <%= data['release'] || 1 %>%{?dist}
+Release: %{lua: print(rebuild_release(<%= data['release'] || 1 %>, false))}%{?dist}
 License: <%= data['license'] %>
 URL: <%= data['url'] %>
 Source<%= source %>: <%= dep %>-<%= data['version'] %>.gem

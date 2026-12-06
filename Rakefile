@@ -214,7 +214,13 @@ namespace :pkg do
   desc 'Build the rpms for all gems in the build/sources.yaml file'
   task :rpm => [:rpmspec,:gem] do
     version  = deps['version']
-    release  = deps['gems']['r10k']['release'].nil? ? 0 : deps['gems']['r10k']['release']
+    spec_file = 'build/simp-vendored-r10k.spec'
+    # The spec computes its release (including any rebuild number from
+    # build/rpm_metadata/release), so ask it rather than reading sources.yaml;
+    # the tarball name must match the spec's Source0
+    spec_query = %x[rpm -q -D 'pup_module_info_dir #{@rakefile_dir}' --specfile #{spec_file} --queryformat '%{NAME} %{RELEASE}\\n']
+    release = spec_query.lines.map(&:split).find { |name, _| name == 'simp-vendored-r10k' }&.last
+    raise "Could not determine the release of simp-vendored-r10k from #{spec_file}" unless release
     builddir = File.join('dist','RPMBUILD')
 
     FileUtils.mkdir_p 'dist'
@@ -231,7 +237,7 @@ namespace :pkg do
       tar_cmd << "--exclude=simp-vendored-r10k-#{version}/.bundle"
       tar_cmd << "--exclude=simp-vendored-r10k-#{version}/spec/fixtures/modules"
       tar_cmd << '-czf'
-      tar_cmd << "../RPMBUILD/SOURCES/simp-vendored-r10k-#{version}-#{release}#{%x[rpm -q --eval '%{?dist}'].strip}.tar.gz"
+      tar_cmd << "../RPMBUILD/SOURCES/simp-vendored-r10k-#{version}-#{release}.tar.gz"
       tar_cmd << "simp-vendored-r10k-#{version}"
       STDERR.puts "== #{tar_cmd.join(' ')}"
       sh tar_cmd.join(' ')
@@ -242,6 +248,7 @@ namespace :pkg do
     src_cmd  = []
     src_cmd << 'rpmbuild'
     src_cmd << "-D '_topdir #{buildroot}'"
+    src_cmd << "-D 'pup_module_info_dir #{@rakefile_dir}'"
     src_cmd << '-v -bs build/simp-vendored-r10k.spec'
     STDERR.puts "== #{src_cmd.join(' ')}"
     sh src_cmd.join(' ')
@@ -249,6 +256,7 @@ namespace :pkg do
     rpm_cmd  = []
     rpm_cmd << 'rpmbuild'
     rpm_cmd << "-D '_topdir #{buildroot}'"
+    rpm_cmd << "-D 'pup_module_info_dir #{@rakefile_dir}'"
     # needed on EL8 to disable the aggressive brp_mangle_shebangs script
     # that results in invalid script shebangs; does nothing in EL7
     rpm_cmd << "-D '__brp_mangle_shebangs /usr/bin/true'"

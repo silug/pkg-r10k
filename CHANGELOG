@@ -8,6 +8,8 @@
     `puppet-agent`, following the SIMP migration to OpenVox
   - Build tooling now requires Ruby 3.2+ (tested through Ruby 4.0),
     the `openvox` gem, and `simp-rake-helpers` 6.x
+  - Use the release number from `build/rpm_metadata/release`, so RPM
+    rebuilds get a new release instead of replacing the published RPMs
 - Added:
   - New vendored gems required by r10k 5:
     `erubi`, `faraday-follow_redirects`, `faraday-net_http`

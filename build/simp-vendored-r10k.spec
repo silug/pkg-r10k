@@ -1,3 +1,62 @@
+%{lua:
+--
+-- When building the RPM, declare macro 'pup_module_info_dir' with the path to
+-- the top-level project directory.  This directory should contain the
+-- following items:
+--   * 'build' directory
+--   * 'README.md' file
+--
+package_release = '1'
+local potential_src_dirs = {
+  rpm.expand('%{pup_module_info_dir}'),
+  rpm.expand('%{_sourcedir}'),
+  posix.getcwd(),
+}
+local src_dir = "\0"
+
+for _k,dir in pairs(potential_src_dirs) do
+  if (posix.stat(dir .. '/build', 'type') == 'directory') and (posix.stat(dir .. '/README.md', 'type') == 'regular') then
+    src_dir = dir
+    break
+  end
+end
+
+if src_dir == "\0" then
+  error(
+    "FATAL: Cannot determine RPM project's src_dir!\n" ..
+    "\t* Paths tried: '" .. table.concat(potential_src_dirs, "', '") .."\n" ..
+    "\t* PROTIP: Declare macro %pup_module_info_dir\n"
+  )
+end
+
+-- Snag the RPM-specific items out of the 'build/rpm_metadata' directory
+rel_file = (io.open(src_dir .. "/build/rpm_metadata/release", "r") or io.open(src_dir .. "/release", "r"))
+if rel_file then
+  for line in rel_file:lines() do
+    if not (line:match("^%s*#") or line:match("^%s*$")) then
+      package_release = line
+      break
+    end
+  end
+end
+
+-- Release for a package whose base release (from build/sources.yaml) is
+-- 'base'.  A numeric release file (an RPM rebuild) raises every package's
+-- release by package_release - 1, so each package gets a new release that is
+-- never lower than the one already published.  A non-numeric release file (a
+-- pre-release, such as '0.3.rc') sets the release of the main and doc
+-- packages only; the vendored gem packages keep their base release.
+function rebuild_release(base, is_main)
+  if package_release:match('^%d+$') then
+    return tostring(base + tonumber(package_release) - 1)
+  elseif is_main then
+    return package_release
+  else
+    return tostring(base)
+  end
+end
+}
+
 %global pkgname simp-r10k
 
 %global gemdir /usr/share/simp/ruby
@@ -13,7 +72,7 @@
 Summary: r10k with puppet-safe gem installation
 Name: simp-vendored-r10k
 Version: %{r10k_version}
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, true))}%{?dist}
 Group: Development/Languages
 License: Apache-2.0
 URL: https://github.com/simp/pkg-r10k
@@ -66,7 +125,7 @@ in your path by default.
 %package doc
 Summary: Documentation for the SIMP r10k installation
 Version: %{r10k_version}
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, true))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/simp/pkg-r10k
 BuildArch: noarch
@@ -79,7 +138,7 @@ postrun scripts suited to a SIMP environment.
 %package gem-cri
 Summary: A cri Gem for use with %{name}
 Version: 2.15.12
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/ddfreyne/cri
 Source11: cri-2.15.12.gem
@@ -93,7 +152,7 @@ Gem dependency for %{name}
 %package gem-faraday
 Summary: A faraday Gem for use with %{name}
 Version: 2.14.3
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://lostisland.github.io/faraday
 Source12: faraday-2.14.3.gem
@@ -109,7 +168,7 @@ Gem dependency for %{name}
 %package gem-fast_gettext
 Summary: A fast_gettext Gem for use with %{name}
 Version: 4.1.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT or Ruby
 URL: https://github.com/grosser/fast_gettext
 Source13: fast_gettext-4.1.1.gem
@@ -123,7 +182,7 @@ Gem dependency for %{name}
 %package gem-gettext
 Summary: A gettext Gem for use with %{name}
 Version: 3.5.2
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or LGPL-3.0+
 URL: https://ruby-gettext.github.io/
 Source14: gettext-3.5.2.gem
@@ -137,7 +196,7 @@ Gem dependency for %{name}
 %package gem-gettext-setup
 Summary: A gettext-setup Gem for use with %{name}
 Version: 1.1.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/puppetlabs/gettext-setup-gem
 Source15: gettext-setup-1.1.1.gem
@@ -151,7 +210,7 @@ Gem dependency for %{name}
 %package gem-locale
 Summary: A locale Gem for use with %{name}
 Version: 2.1.5
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or LGPL-3.0-or-later
 URL: https://github.com/ruby-gettext/locale
 Source16: locale-2.1.5.gem
@@ -165,7 +224,7 @@ Gem dependency for %{name}
 %package gem-log4r
 Summary: A log4r Gem for use with %{name}
 Version: 1.1.10
-Release: 5%{?dist}
+Release: %{lua: print(rebuild_release(5, false))}%{?dist}
 License: MIT
 URL: http://log4r.rubyforge.org
 Source17: log4r-1.1.10.gem
@@ -179,7 +238,7 @@ Gem dependency for %{name}
 %package gem-minitar
 Summary: A minitar Gem for use with %{name}
 Version: 1.1.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/halostatue/minitar
 Source18: minitar-1.1.0.gem
@@ -193,7 +252,7 @@ Gem dependency for %{name}
 %package gem-multi_json
 Summary: A multi_json Gem for use with %{name}
 Version: 1.21.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/sferik/multi_json
 Source19: multi_json-1.21.1.gem
@@ -207,7 +266,7 @@ Gem dependency for %{name}
 %package gem-puppet_forge
 Summary: A puppet_forge Gem for use with %{name}
 Version: 6.2.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/puppetlabs/forge-ruby
 Source20: puppet_forge-6.2.0.gem
@@ -221,7 +280,7 @@ Gem dependency for %{name}
 %package gem-r10k
 Summary: A r10k Gem for use with %{name}
 Version: 5.0.3
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/puppetlabs/r10k
 Source21: r10k-5.0.3.gem
@@ -235,7 +294,7 @@ Gem dependency for %{name}
 %package gem-semantic_puppet
 Summary: A semantic_puppet Gem for use with %{name}
 Version: 1.1.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Apache-2.0
 URL: https://github.com/puppetlabs/semantic_puppet
 Source22: semantic_puppet-1.1.1.gem
@@ -249,7 +308,7 @@ Gem dependency for %{name}
 %package gem-text
 Summary: A text Gem for use with %{name}
 Version: 1.3.1
-Release: 4%{?dist}
+Release: %{lua: print(rebuild_release(4, false))}%{?dist}
 License: MIT
 URL: http://github.com/threedaymonk/text
 Source23: text-1.3.1.gem
@@ -263,7 +322,7 @@ Gem dependency for %{name}
 %package gem-colored2
 Summary: A colored2 Gem for use with %{name}
 Version: 4.0.3
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: http://github.com/kigster/colored2
 Source24: colored2-4.0.3.gem
@@ -278,7 +337,7 @@ Gem dependency for %{name}
 %package gem-jwt
 Summary: A jwt Gem for use with %{name}
 Version: 2.10.3
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/jwt/ruby-jwt
 Source25: jwt-2.10.3.gem
@@ -292,7 +351,7 @@ Gem dependency for %{name}
 %package gem-faraday-net_http
 Summary: A faraday-net_http Gem for use with %{name}
 Version: 3.4.4
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/lostisland/faraday-net_http
 Source26: faraday-net_http-3.4.4.gem
@@ -306,7 +365,7 @@ Gem dependency for %{name}
 %package gem-faraday-follow_redirects
 Summary: A faraday-follow_redirects Gem for use with %{name}
 Version: 0.5.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/tisba/faraday-follow-redirects
 Source27: faraday-follow_redirects-0.5.0.gem
@@ -320,7 +379,7 @@ Gem dependency for %{name}
 %package gem-erubi
 Summary: A erubi Gem for use with %{name}
 Version: 1.13.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: MIT
 URL: https://github.com/jeremyevans/erubi
 Source28: erubi-1.13.1.gem
@@ -334,7 +393,7 @@ Gem dependency for %{name}
 %package gem-logger
 Summary: A logger Gem for use with %{name}
 Version: 1.7.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/logger
 Source29: logger-1.7.0.gem
@@ -348,7 +407,7 @@ Gem dependency for %{name}
 %package gem-uri
 Summary: A uri Gem for use with %{name}
 Version: 1.1.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/uri
 Source30: uri-1.1.1.gem
@@ -362,7 +421,7 @@ Gem dependency for %{name}
 %package gem-net-http
 Summary: A net-http Gem for use with %{name}
 Version: 0.9.1
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/net-http
 Source31: net-http-0.9.1.gem
@@ -376,7 +435,7 @@ Gem dependency for %{name}
 %package gem-base64
 Summary: A base64 Gem for use with %{name}
 Version: 0.3.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/base64
 Source32: base64-0.3.0.gem
@@ -390,7 +449,7 @@ Gem dependency for %{name}
 %package gem-singleton
 Summary: A singleton Gem for use with %{name}
 Version: 0.3.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/singleton
 Source33: singleton-0.3.0.gem
@@ -404,7 +463,7 @@ Gem dependency for %{name}
 %package gem-forwardable
 Summary: A forwardable Gem for use with %{name}
 Version: 1.4.0
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/forwardable
 Source34: forwardable-1.4.0.gem
@@ -418,7 +477,7 @@ Gem dependency for %{name}
 %package gem-prime
 Summary: A prime Gem for use with %{name}
 Version: 0.1.4
-Release: 1%{?dist}
+Release: %{lua: print(rebuild_release(1, false))}%{?dist}
 License: Ruby or BSD-2-Clause
 URL: https://github.com/ruby/prime
 Source35: prime-0.1.4.gem
@@ -663,6 +722,8 @@ EOM
     `puppet-agent`, following the SIMP migration to OpenVox
   - Build tooling now requires Ruby 3.2+ (tested through Ruby 4.0),
     the `openvox` gem, and `simp-rake-helpers` 6.x
+  - Use the release number from `build/rpm_metadata/release`, so RPM
+    rebuilds get a new release instead of replacing the published RPMs
 - Added:
   - New vendored gems required by r10k 5:
     `erubi`, `faraday-follow_redirects`, `faraday-net_http`
